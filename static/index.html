@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Founder Submission Triage Agent</title>
+  <style>
+    :root {
+      --bg: #f8f9fb;
+      --card: #ffffff;
+      --navy: #1a2e4a;
+      --navy-light: #2c4a72;
+      --accent: #3b72c8;
+      --green: #16a34a;
+      --green-bg: #f0fdf4;
+      --red: #dc2626;
+      --red-bg: #fef2f2;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --shadow: 0 1px 4px rgba(0,0,0,0.08), 0 0 0 1px rgba(0,0,0,0.04);
+      --radius: 10px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 48px 16px 80px;
+    }
+
+    /* ── Header ── */
+    header {
+      text-align: center;
+      margin-bottom: 32px;
+    }
+    header h1 {
+      font-size: 1.6rem;
+      font-weight: 700;
+      color: var(--navy);
+      letter-spacing: -0.02em;
+    }
+    header p {
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 28px;
+      width: 100%;
+      max-width: 640px;
+    }
+
+    /* ── Upload form ── */
+    #upload-card { margin-bottom: 16px; }
+
+    .upload-zone {
+      border: 2px dashed var(--border);
+      border-radius: 8px;
+      padding: 28px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      margin-bottom: 16px;
+    }
+    .upload-zone:hover { border-color: var(--accent); background: #f0f6ff; }
+    .upload-zone.has-file { border-color: var(--accent); background: #f0f6ff; }
+
+    .upload-zone input[type="file"] { display: none; }
+
+    .upload-icon {
+      font-size: 2rem;
+      margin-bottom: 8px;
+      display: block;
+    }
+    .upload-zone label {
+      cursor: pointer;
+      color: var(--accent);
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    .upload-zone .hint {
+      display: block;
+      margin-top: 4px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    #filename-display {
+      display: block;
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: var(--text);
+      font-weight: 500;
+      min-height: 1.2em;
+    }
+
+    button[type="submit"] {
+      width: 100%;
+      padding: 12px;
+      background: var(--navy);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button[type="submit"]:hover { background: var(--navy-light); }
+    button[type="submit"]:disabled { background: var(--muted); cursor: not-allowed; }
+
+    /* ── Loading ── */
+    #loading {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      justify-content: center;
+      padding: 24px 0 8px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .spinner {
+      width: 20px; height: 20px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Error banner ── */
+    #error-banner {
+      display: none;
+      margin-top: 16px;
+      background: var(--red-bg);
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      padding: 14px 16px;
+      color: var(--red);
+      font-size: 0.9rem;
+      max-width: 640px;
+      width: 100%;
+    }
+    #error-banner strong { display: block; margin-bottom: 2px; }
+
+    /* ── Results card ── */
+    #results-card { display: none; margin-top: 16px; }
+
+    #results-card h2 {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--navy);
+      margin-bottom: 20px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .fields-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    .field span {
+      font-size: 0.95rem;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .list-section { margin-bottom: 20px; }
+    .list-section:last-child { margin-bottom: 0; }
+
+    .list-section h3 {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 10px;
+    }
+    .list-section.traction h3 { color: var(--green); }
+    .list-section.flags h3 { color: var(--red); }
+
+    .list-section ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .list-section ul li {
+      font-size: 0.9rem;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      line-height: 1.4;
+    }
+    .list-section ul li::before {
+      flex-shrink: 0;
+      margin-top: 1px;
+      font-size: 0.85rem;
+    }
+    .list-section.traction ul li {
+      background: var(--green-bg);
+      border-radius: 6px;
+      padding: 7px 10px;
+      color: #14532d;
+    }
+    .list-section.traction ul li::before { content: "✓"; color: var(--green); font-weight: 700; }
+    .list-section.flags ul li {
+      background: var(--red-bg);
+      border-radius: 6px;
+      padding: 7px 10px;
+      color: #7f1d1d;
+    }
+    .list-section.flags ul li::before { content: "⚠"; color: var(--red); }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Founder Submission Triage Agent</h1>
+    <p>Upload a pitch deck to extract a structured VC triage summary.</p>
+  </header>
+
+  <div class="card" id="upload-card">
+    <form id="upload-form">
+      <div class="upload-zone" id="upload-zone">
+        <span class="upload-icon">📄</span>
+        <input type="file" id="file-input" name="file" accept=".pdf,.pptx" />
+        <label for="file-input">Choose a file</label>
+        <span class="hint">.pdf or .pptx · pitch decks only</span>
+        <span id="filename-display"></span>
+      </div>
+      <button type="submit" id="submit-btn">Analyze</button>
+    </form>
+    <div id="loading">
+      <div class="spinner"></div>
+      Analyzing deck…
+    </div>
+  </div>
+
+  <div id="error-banner">
+    <strong>Error</strong>
+    <span id="error-message"></span>
+  </div>
+
+  <div class="card" id="results-card">
+    <h2 id="results-heading">Triage Result</h2>
+
+    <div class="fields-grid">
+      <div class="field">
+        <label>Company</label>
+        <span id="r-company"></span>
+      </div>
+      <div class="field">
+        <label>Sector</label>
+        <span id="r-sector"></span>
+      </div>
+      <div class="field">
+        <label>Stage</label>
+        <span id="r-stage"></span>
+      </div>
+      <div class="field">
+        <label>Ask Amount</label>
+        <span id="r-ask-amount"></span>
+      </div>
+    </div>
+
+    <div class="list-section traction">
+      <h3>Traction</h3>
+      <ul id="r-traction"></ul>
+    </div>
+
+    <div class="list-section flags">
+      <h3>Red Flags</h3>
+      <ul id="r-red-flags"></ul>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('upload-form');
+    const fileInput = document.getElementById('file-input');
+    const uploadZone = document.getElementById('upload-zone');
+    const filenameDisplay = document.getElementById('filename-display');
+    const submitBtn = document.getElementById('submit-btn');
+    const loading = document.getElementById('loading');
+    const errorBanner = document.getElementById('error-banner');
+    const errorMessage = document.getElementById('error-message');
+    const resultsCard = document.getElementById('results-card');
+
+    fileInput.addEventListener('change', () => {
+      const f = fileInput.files[0];
+      if (f) {
+        filenameDisplay.textContent = f.name;
+        uploadZone.classList.add('has-file');
+      } else {
+        filenameDisplay.textContent = '';
+        uploadZone.classList.remove('has-file');
+      }
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const file = fileInput.files[0];
+      if (!file) {
+        showError('Please select a file before analyzing.');
+        return;
+      }
+
+      setLoading(true);
+      hideResults();
+      hideError();
+
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+
+        const res = await fetch('/analyze', { method: 'POST', body: formData });
+
+        if (res.ok) {
+          const data = await res.json();
+          renderResult(data);
+        } else {
+          let message = `Request failed (${res.status}).`;
+          try {
+            const body = await res.json();
+            if (body.detail) message = body.detail;
+          } catch (_) { /* error body was not JSON */ }
+          showError(message);
+        }
+      } catch (err) {
+        console.error('Analysis error:', err);
+        showError(
+          err instanceof TypeError
+            ? 'Could not reach the server. Make sure it is running on port 8000.'
+            : `Unexpected error: ${err.message}`
+        );
+      } finally {
+        setLoading(false);
+      }
+    });
+
+    function setLoading(on) {
+      loading.style.display = on ? 'flex' : 'none';
+      submitBtn.disabled = on;
+    }
+
+    function showError(msg) {
+      errorMessage.textContent = msg;
+      errorBanner.style.display = 'block';
+    }
+
+    function hideError() {
+      errorBanner.style.display = 'none';
+    }
+
+    function hideResults() {
+      resultsCard.style.display = 'none';
+    }
+
+    function renderResult(data) {
+      document.getElementById('r-company').textContent = data.company;
+      document.getElementById('r-sector').textContent = data.sector;
+      document.getElementById('r-stage').textContent = data.stage;
+      document.getElementById('r-ask-amount').textContent = data.ask_amount;
+
+      renderList('r-traction', data.traction);
+      renderList('r-red-flags', data.red_flags);
+
+      resultsCard.style.display = 'block';
+      resultsCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function renderList(id, items) {
+      const ul = document.getElementById(id);
+      ul.innerHTML = '';
+      (items || []).forEach(item => {
+        const li = document.createElement('li');
+        li.textContent = item;
+        ul.appendChild(li);
+      });
+    }
+  </script>
+
+</body>
+</html>
