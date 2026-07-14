@@ -1,12 +1,12 @@
 # Founder Submission Triage Agent
 
-A FastAPI service that takes a startup pitch deck (PDF or PPTX) and returns a structured VC triage summary — company, sector, stage, ask amount, traction highlights, and three deck-specific red flags — using the Google Gemini API.
+A FastAPI service that takes a startup pitch deck (PDF or PPTX) and returns a structured VC triage summary — company, sector, stage, ask amount, traction highlights, and three deck-specific red flags — using the Groq API.
 
 ---
 
 ## What it does
 
-Upload a pitch deck and the service extracts all selectable text (via pdfplumber for PDFs, python-pptx for PPTX files), then sends that text to Gemini with a forced output schema, guaranteeing the response matches the `TriageResult` structure exactly. The result is returned as JSON and rendered as a readable card in the browser UI.
+Upload a pitch deck and the service extracts all selectable text (via pdfplumber for PDFs, python-pptx for PPTX files), then sends that text to Groq's Llama 3.3 70B model in JSON mode, validating (and retrying on failure) against the `TriageResult` schema so the response always matches that structure exactly. The result is returned as JSON and rendered as a readable card in the browser UI.
 
 The service exposes two interfaces: a web UI at `/` where you can upload a file and view the formatted result, and a documented REST API at `/analyze` (with Swagger UI at `/docs`) for programmatic access.
 
@@ -19,8 +19,8 @@ The service exposes two interfaces: a web UI at `/` where you can upload a file 
 | API framework | FastAPI |
 | PDF extraction | pdfplumber |
 | PPTX extraction | python-pptx |
-| LLM | Google Gemini (`gemini-2.5-flash`) via `google-genai` SDK |
-| Structured output | Gemini `response_schema` — Pydantic model passed directly |
+| LLM | Groq (`llama-3.3-70b-versatile`) via `groq` SDK |
+| Structured output | Groq JSON mode + Pydantic validation with retry-on-failure |
 | Front end | Vanilla HTML / CSS / JavaScript (no framework, no build step) |
 
 The LLM call is isolated in a single function in `main.py`. Swapping to a different provider (e.g. Anthropic, OpenAI) means replacing that one block and its client initialisation.
@@ -53,9 +53,9 @@ The LLM call is isolated in a single function in `main.py`. Swapping to a differ
 
    Create a `.env` file in the project root:
    ```
-   GEMINI_API_KEY=your-key-here
+   GROQ_API_KEY=your-key-here
    ```
-   Get a key at [aistudio.google.com](https://aistudio.google.com).
+   Get a key at [console.groq.com/keys](https://console.groq.com/keys).
 
 5. **Start the server**
    ```bash
@@ -123,7 +123,7 @@ If a field is not stated in the deck the model returns `"Not specified"` rather 
 
 ## Design decisions
 
-**Structured output instead of prompt-parsed JSON.** Passing the Pydantic model as `response_schema` to Gemini constrains the model at the generation level — the output is guaranteed to match the schema without regex or post-processing.
+**JSON mode + validate-and-retry instead of prompt-parsed JSON.** Groq's Llama models support JSON mode (guaranteed valid JSON) but not schema-constrained decoding, so the exact `TriageResult` shape is spelled out in the system prompt and every response is validated against the Pydantic model; a malformed response is fed back to the model for correction (up to 2 retries) rather than returned as-is.
 
 **"Not specified" over guessing.** The system prompt instructs the model to return `"Not specified"` for any field not explicitly stated in the deck. This makes gaps visible rather than masking them with confident-sounding hallucinations.
 

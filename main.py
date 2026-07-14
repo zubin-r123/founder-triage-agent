@@ -4,15 +4,17 @@ import pdfplumber
 from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
-from google import genai
-from google.genai import types
+from groq import Groq
+from pydantic import ValidationError
 from models import TriageResult
 from pptx import Presentation
 
 load_dotenv()
 
 app = FastAPI()
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+MODEL = "llama-3.3-70b-versatile"
+MAX_RETRIES = 2
 
 
 @app.get("/")
@@ -22,7 +24,17 @@ async def root():
 SYSTEM_PROMPT = """You are a VC analyst reviewing a pitch deck.
 Extract the requested fields from the deck text provided.
 If a field is not explicitly stated in the deck, return "Not specified" — do not guess.
-For red_flags, identify actual gaps, inconsistencies, or weaknesses present in this specific deck; do not list generic startup risks."""
+For red_flags, identify actual gaps, inconsistencies, or weaknesses present in this specific deck; do not list generic startup risks.
+
+Respond with a single JSON object and nothing else — no markdown fences, no commentary — matching exactly this shape:
+{
+  "company": string,
+  "sector": string,
+  "stage": string,
+  "ask_amount": string,
+  "traction": string[],
+  "red_flags": string[]
+}"""
 
 
 def extract_pdf_text(contents: bytes) -> str:
@@ -43,6 +55,36 @@ def extract_pptx_text(contents: bytes) -> str:
                 texts.append(shape.text_frame.text)
         slides.append("\n".join(t for t in texts if t.strip()))
     return "\n\n".join(slides)
+
+
+def call_groq(deck_text: str) -> TriageResult:
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": deck_text},
+    ]
+
+    for attempt in range(MAX_RETRIES + 1):
+        response = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            response_format={"type": "json_object"},
+            temperature=0,
+        )
+        content = response.choices[0].message.content
+
+        try:
+            return TriageResult.model_validate_json(content)
+        except ValidationError as e:
+            if attempt == MAX_RETRIES:
+                raise HTTPException(
+                    status_code=502,
+                    detail="The model did not return a schema-valid result after retrying.",
+                )
+            messages.append({"role": "assistant", "content": content})
+            messages.append({
+                "role": "user",
+                "content": f"That response was invalid: {e}. Return corrected JSON only, matching the schema exactly.",
+            })
 
 
 @app.post("/analyze", response_model=TriageResult)
@@ -66,14 +108,4 @@ async def analyze(file: UploadFile = File(...)):
             detail="Extracted text is too short to analyze. The file may be image-based or contain no readable text.",
         )
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash-lite",
-        contents=deck_text,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            response_mime_type="application/json",
-            response_schema=TriageResult,
-        ),
-    )
-
-    return TriageResult.model_validate_json(response.text)
+    return call_groq(deck_text)
